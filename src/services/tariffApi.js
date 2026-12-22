@@ -33,7 +33,11 @@ export async function safeFetch(urlOrPath, options = {}) {
   if (!url.startsWith('http://') && !url.startsWith('https://')) {
     const base = API_BASE.replace(/\/$/, '');
     const path = urlOrPath.startsWith('/') ? urlOrPath : `/${urlOrPath}`;
-    url = `${base}${path}`;
+    if (path === base || path.startsWith(`${base}/`)) {
+      url = path;
+    } else {
+      url = `${base}${path}`;
+    }
   }
 
   return await fetch(url, options);
