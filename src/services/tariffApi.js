@@ -1,52 +1,32 @@
 // Tariff API Service for Siddhu Car Rentals
-// Centralized PostgreSQL Backend is the Single Source of Truth
+// Always uses same-origin /api (or explicit VITE_API_URL from .env) connected to PostgreSQL
 
-export const CENTRAL_PROD_API = 'https://siddhu-car-rentals.vercel.app/api';
+export const CENTRAL_PROD_API = '/api';
 
 export function resolveApiBase() {
   if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) {
     return `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`;
   }
-  if (typeof window === 'undefined') return CENTRAL_PROD_API;
-  
-  const host = window.location.hostname;
-  // Local development (Vite proxy points to local node backend)
-  if (host === 'localhost' || host === '127.0.0.1') {
-    return '/api';
-  }
-  // Vercel deployment
-  if (host.includes('vercel.app')) {
-    return '/api';
-  }
-  // Live custom domains (siddhucar.roiclients.co.in, siddhucarrentals.com, etc.)
-  // Always route to centralized production backend connected directly to PostgreSQL
-  return CENTRAL_PROD_API;
+  return '/api';
 }
 
 export let API_BASE = resolveApiBase();
 
 /**
- * Normalizes vehicle image URLs so they are accessible from all devices and browsers
+ * Normalizes vehicle image URLs so they are served from the active origin (or full external URL)
  */
 export function getVehicleImageUrl(url) {
   if (!url) return '/images/sclass_front.png';
   if (url.startsWith('data:')) return url;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  if (url.startsWith('/uploads/')) {
-    if (typeof window !== 'undefined') {
-      const host = window.location.hostname;
-      if (host !== 'localhost' && host !== '127.0.0.1' && !host.includes('vercel.app')) {
-        return `https://siddhu-car-rentals.vercel.app${url}`;
-      }
-    }
+  if (url.startsWith('/uploads/') && typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) {
+    return `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}${url}`;
   }
   return url;
 }
 
 /**
- * Resilient fetch wrapper: handles relative and absolute API routes,
- * and automatically fails over to the central PostgreSQL production backend
- * if a local Apache proxy collision (e.g. rogue Python port) or network error occurs.
+ * Fetch wrapper targeting the active origin /api backend (or VITE_API_URL from .env).
  */
 export async function safeFetch(urlOrPath, options = {}) {
   let url = urlOrPath;
@@ -56,44 +36,7 @@ export async function safeFetch(urlOrPath, options = {}) {
     url = `${base}${path}`;
   }
 
-  try {
-    const res = await fetch(url, options);
-
-    // If local proxy returned an error (e.g., Python Werkzeug 401 {"error":"unauthorized"} or 502/503/404)
-    if (!res.ok && !url.startsWith(CENTRAL_PROD_API)) {
-      const isUnauthorized = res.status === 401;
-      const isProxyError = res.status === 502 || res.status === 503 || res.status === 404;
-
-      if (isUnauthorized || isProxyError) {
-        try {
-          const clone = res.clone();
-          const json = await clone.json().catch(() => null);
-          if ((json && json.error === 'unauthorized') || isProxyError) {
-            console.warn(`[API Failover] Detected proxy collision (${res.status}) on ${url}. Auto-redirecting to central PostgreSQL API...`);
-            API_BASE = CENTRAL_PROD_API;
-            const pathOnly = urlOrPath.startsWith('http')
-              ? new URL(urlOrPath).pathname.replace(/^\/api/, '')
-              : (urlOrPath.startsWith('/api') ? urlOrPath.replace(/^\/api/, '') : urlOrPath);
-            const cleanPath = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
-            return await fetch(`${CENTRAL_PROD_API}${cleanPath}`, options);
-          }
-        } catch (e) {}
-      }
-    }
-
-    return res;
-  } catch (netErr) {
-    if (!url.startsWith(CENTRAL_PROD_API)) {
-      console.warn(`[API Failover] Network error on ${url}. Auto-redirecting to central PostgreSQL API...`, netErr);
-      API_BASE = CENTRAL_PROD_API;
-      const pathOnly = urlOrPath.startsWith('http')
-        ? new URL(urlOrPath).pathname.replace(/^\/api/, '')
-        : (urlOrPath.startsWith('/api') ? urlOrPath.replace(/^\/api/, '') : urlOrPath);
-      const cleanPath = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
-      return await fetch(`${CENTRAL_PROD_API}${cleanPath}`, options);
-    }
-    throw netErr;
-  }
+  return await fetch(url, options);
 }
 
 export function getAdminToken() {
