@@ -3342,7 +3342,7 @@ export const Home = ({ onViewVehicleDetail, onNavigate }) => {
                                 ))}
                               </div>
                               <p className="quote-text-small">
-                                {item.review}
+                                {item.review || item.quote || item.comment || ''}
                               </p>
                               <div style={{ marginTop: '16px' }}>
                                 <div className="quote-author-sub">{item.name}</div>
@@ -3367,7 +3367,7 @@ export const Home = ({ onViewVehicleDetail, onNavigate }) => {
                                 ))}
                               </div>
                               <p className="quote-text-small">
-                                {item.review}
+                                {item.review || item.quote || item.comment || ''}
                               </p>
                               <div style={{ marginTop: '16px' }}>
                                 <div className="quote-author-sub">{item.name}</div>

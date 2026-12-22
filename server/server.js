@@ -14,7 +14,12 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
 const app = express();
-const DEFAULT_PORT = parseInt(process.env.PORT, 10) || 5050;
+const rawPort = process.env.PORT;
+if (!rawPort || Number.isNaN(parseInt(rawPort, 10))) {
+  console.error('[Config Error] PORT is missing or invalid in .env. Please set PORT in your .env file.');
+  process.exit(1);
+}
+const SERVER_PORT = parseInt(rawPort, 10);
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'admin@siddhucartentals.com').trim().toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'siddhu@2026';
 
@@ -536,34 +541,35 @@ app.post('/api/tariffs/reset', requireAdmin, async (req, res) => {
   }
 });
 
-// Serve frontend in production
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(rootDir, 'dist')));
-  app.get('*', (req, res) => {
-    res.sendFile(path.join(rootDir, 'dist', 'index.html'));
+// Serve built frontend whenever dist/index.html exists (Express 5 compatible)
+const distDir = path.join(rootDir, 'dist');
+if (process.env.NODE_ENV === 'production' || fs.existsSync(path.join(distDir, 'index.html'))) {
+  app.use(express.static(distDir));
+  app.get('/{*splat}', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path === '/api' || req.path.startsWith('/uploads/')) {
+      return next();
+    }
+    res.sendFile(path.join(distDir, 'index.html'));
   });
 }
 
-// Start Server with resilient port fallback
+// Start Server strictly on the PORT defined in .env
 async function start() {
   await initDb();
 
-  function listenWithFallback(port) {
-    const server = app.listen(port, () => {
-      console.log(` Siddhu Car Rentals Backend running at http://localhost:${port}`);
-    });
+  const server = app.listen(SERVER_PORT, () => {
+    console.log(`Siddhu Car Rentals Server running at http://localhost:${SERVER_PORT} (NODE_ENV=${process.env.NODE_ENV || 'not set'})`);
+  });
 
-    server.on('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        console.warn(`[Port Conflict] Port ${port} is already in use by another service, auto-switching to port ${port + 1}...`);
-        listenWithFallback(port + 1);
-      } else {
-        console.error('Server error:', err);
-      }
-    });
-  }
-
-  listenWithFallback(DEFAULT_PORT);
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[Port Error] Port ${SERVER_PORT} (from .env) is already in use. Update PORT in .env or free the port.`);
+      process.exit(1);
+    } else {
+      console.error('Server error:', err);
+      process.exit(1);
+    }
+  });
 }
 
 start();

@@ -103,10 +103,27 @@ export const AdminReviewsContact = ({ showToast }) => {
       ]);
 
       if (fetchedReviews && typeof fetchedReviews === 'object') {
+        const rawList = Array.isArray(fetchedReviews.testimonialsList) ? fetchedReviews.testimonialsList : DEFAULT_TESTIMONIALS_DATA;
+        const normalizedList = rawList.map(item => {
+          const text = item.review || item.quote || item.comment || item.text || '';
+          const role = item.title || item.role || item.tripType || 'Corporate Traveler';
+          return {
+            ...item,
+            review: text,
+            quote: text,
+            comment: text,
+            text: text,
+            title: role,
+            role: role,
+            rating: item.rating || 5,
+            name: item.name || 'Client'
+          };
+        });
+
         setReviewsData({
           hero: { ...DEFAULT_REVIEWS_DATA.hero, ...(fetchedReviews.hero || {}) },
           googleReviewsCard: { ...DEFAULT_REVIEWS_DATA.googleReviewsCard, ...(fetchedReviews.googleReviewsCard || {}) },
-          testimonialsList: Array.isArray(fetchedReviews.testimonialsList) ? fetchedReviews.testimonialsList : DEFAULT_TESTIMONIALS_DATA
+          testimonialsList: normalizedList
         });
       }
 
@@ -130,7 +147,24 @@ export const AdminReviewsContact = ({ showToast }) => {
   const handleSaveReviews = async () => {
     setSaving(true);
     try {
-      await tariffApi.saveContent('testimonials_page', reviewsData);
+      const normalizedData = {
+        ...reviewsData,
+        testimonialsList: reviewsData.testimonialsList.map(item => {
+          const text = item.review || item.quote || item.comment || item.text || '';
+          const role = item.title || item.role || '';
+          return {
+            ...item,
+            review: text,
+            quote: text,
+            comment: text,
+            text: text,
+            title: role,
+            role: role
+          };
+        })
+      };
+      await tariffApi.saveContent('testimonials_page', normalizedData);
+      setReviewsData(normalizedData);
       window.dispatchEvent(new Event('scr_site_content_updated'));
       if (showToast) showToast('Reviews & Testimonials content saved successfully!', 'success');
     } catch (err) {
@@ -162,6 +196,7 @@ export const AdminReviewsContact = ({ showToast }) => {
       id: Date.now(),
       name: '',
       title: 'Corporate Traveler',
+      role: 'Corporate Traveler',
       company: '',
       category: 'corporate',
       categoryLabel: 'Corporate Mobility',
@@ -169,42 +204,89 @@ export const AdminReviewsContact = ({ showToast }) => {
       date: 'September 2026',
       avatarBg: '#0F766E',
       isLocalGuide: false,
-      review: ''
+      review: '',
+      quote: ''
     });
     setIsReviewModalOpen(true);
   };
 
   const handleOpenEditReview = (item) => {
     setReviewModalMode('edit');
-    setEditingReview({ ...item });
+    const text = item.review || item.quote || item.comment || item.text || '';
+    const role = item.title || item.role || 'Corporate Traveler';
+    setEditingReview({
+      ...item,
+      title: role,
+      role: role,
+      review: text,
+      quote: text
+    });
     setIsReviewModalOpen(true);
   };
 
-  const handleDeleteReview = (id) => {
+  const handleDeleteReview = async (id) => {
     if (!window.confirm('Are you sure you want to delete this customer review?')) return;
     const updated = reviewsData.testimonialsList.filter(r => r.id !== id);
-    setReviewsData(prev => ({ ...prev, testimonialsList: updated }));
-    if (showToast) showToast('Review deleted. Click Save Reviews to publish.', 'info');
+    const updatedReviewsData = { ...reviewsData, testimonialsList: updated };
+    setReviewsData(updatedReviewsData);
+
+    try {
+      setSaving(true);
+      await tariffApi.saveContent('testimonials_page', updatedReviewsData);
+      window.dispatchEvent(new Event('scr_site_content_updated'));
+      if (showToast) showToast('Review deleted and saved to database.', 'success');
+    } catch (err) {
+      console.error(err);
+      if (showToast) showToast('Review deleted locally. Click "Save Reviews Changes" to retry saving to database.', 'warning');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleSaveReviewModal = (e) => {
+  const handleSaveReviewModal = async (e) => {
     e.preventDefault();
-    if (!editingReview.name.trim() || !editingReview.review.trim()) {
+    const reviewText = (editingReview.review || editingReview.quote || '').trim();
+    if (!editingReview.name.trim() || !reviewText) {
       alert('Please provide client name and review quote.');
       return;
     }
 
+    const reviewObj = {
+      ...editingReview,
+      name: editingReview.name.trim(),
+      review: reviewText,
+      quote: reviewText,
+      comment: reviewText,
+      text: reviewText,
+      title: editingReview.title || editingReview.role || '',
+      role: editingReview.role || editingReview.title || '',
+      rating: Number(editingReview.rating) || 5
+    };
+
     let updatedList;
     if (reviewModalMode === 'add') {
-      updatedList = [editingReview, ...reviewsData.testimonialsList];
+      updatedList = [reviewObj, ...reviewsData.testimonialsList];
     } else {
-      updatedList = reviewsData.testimonialsList.map(r => r.id === editingReview.id ? editingReview : r);
+      updatedList = reviewsData.testimonialsList.map(r => r.id === reviewObj.id ? reviewObj : r);
     }
 
-    setReviewsData(prev => ({ ...prev, testimonialsList: updatedList }));
+    const updatedReviewsData = { ...reviewsData, testimonialsList: updatedList };
+    setReviewsData(updatedReviewsData);
     setIsReviewModalOpen(false);
     setEditingReview(null);
-    if (showToast) showToast(`Review ${reviewModalMode === 'add' ? 'added' : 'updated'}. Click Save Reviews to publish!`, 'info');
+
+    // Persist immediately to PostgreSQL so changes reflect on all browsers instantly
+    try {
+      setSaving(true);
+      await tariffApi.saveContent('testimonials_page', updatedReviewsData);
+      window.dispatchEvent(new Event('scr_site_content_updated'));
+      if (showToast) showToast(`Review ${reviewModalMode === 'add' ? 'added' : 'updated'} and saved to database!`, 'success');
+    } catch (err) {
+      console.error(err);
+      if (showToast) showToast(`Review updated locally. Click "Save Reviews Changes" to retry database save.`, 'warning');
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (loading) {
@@ -479,12 +561,12 @@ export const AdminReviewsContact = ({ showToast }) => {
                           <span style={{ width: '28px', height: '28px', borderRadius: '50%', background: item.avatarBg || '#0F766E', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.8rem', fontWeight: '800' }}>
                             {item.name ? item.name.charAt(0) : 'U'}
                           </span>
-                          <span>{item.name}</span>
+                          <span>{item.name || 'Client'}</span>
                           {item.isLocalGuide && <span style={{ fontSize: '0.65rem', background: '#FEF3C7', color: '#92400E', padding: '2px 5px', borderRadius: '4px', fontWeight: '700' }}>Local Guide</span>}
                         </div>
                       </td>
                       <td style={{ padding: '12px 14px', color: '#64748B' }}>
-                        {item.title} {item.company ? `• ${item.company}` : ''}
+                        {item.title || item.role || 'Corporate Traveler'} {item.company ? `• ${item.company}` : ''}
                       </td>
                       <td style={{ padding: '12px 14px' }}>
                         <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.74rem', fontWeight: '700', background: 'rgba(37,99,235,0.08)', color: '#2563EB', textTransform: 'capitalize' }}>
@@ -495,7 +577,7 @@ export const AdminReviewsContact = ({ showToast }) => {
                         {'★'.repeat(item.rating || 5)}
                       </td>
                       <td style={{ padding: '12px 14px', color: '#334155', maxWidth: '300px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        "{item.review}"
+                        "{item.review || item.quote || item.comment || ''}"
                       </td>
                       <td style={{ padding: '12px 14px', color: '#94A3B8', fontSize: '0.8rem' }}>
                         {item.date}
@@ -834,8 +916,8 @@ export const AdminReviewsContact = ({ showToast }) => {
                 <textarea
                   rows={4}
                   required
-                  value={editingReview.review}
-                  onChange={e => setEditingReview(prev => ({ ...prev, review: e.target.value }))}
+                  value={editingReview.review || editingReview.quote || ''}
+                  onChange={e => setEditingReview(prev => ({ ...prev, review: e.target.value, quote: e.target.value }))}
                   placeholder="Paste client testimonial text here..."
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '0.9rem' }}
                 />

@@ -53,10 +53,20 @@ export const Testimonials = ({ onReserveClick }) => {
     try {
       const data = await tariffApi.getContent('testimonials_page');
       if (data && typeof data === 'object') {
+        const rawList = Array.isArray(data.testimonialsList) && data.testimonialsList.length > 0
+          ? data.testimonialsList
+          : fallbackTestimonials;
+        const normalized = rawList.map(item => ({
+          ...item,
+          review: item.review || item.quote || item.comment || item.text || '',
+          quote: item.quote || item.review || item.comment || item.text || '',
+          title: item.title || item.role || item.tripType || 'Verified Client',
+          role: item.role || item.title || item.tripType || 'Verified Client'
+        }));
         setContent(prev => ({
           hero: { ...prev.hero, ...(data.hero || {}) },
           googleReviewsCard: { ...prev.googleReviewsCard, ...(data.googleReviewsCard || {}) },
-          testimonialsList: Array.isArray(data.testimonialsList) && data.testimonialsList.length > 0 ? data.testimonialsList : fallbackTestimonials
+          testimonialsList: normalized
         }));
       }
     } catch (err) {
@@ -198,7 +208,7 @@ export const Testimonials = ({ onReserveClick }) => {
               <GlassCard key={item.id} variant="standard" style={{ display: 'flex', flexDirection: 'column', padding: '26px', height: '100%', borderRadius: '22px', border: '1px solid rgba(226, 232, 240, 0.8)', boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                   <div style={{ display: 'flex', gap: '3px' }}>
-                    {[...Array(item.rating)].map((_, i) => (
+                    {[...Array(item.rating || 5)].map((_, i) => (
                       <Star key={i} size={16} fill="#FABB05" color="#FABB05" />
                     ))}
                   </div>
@@ -209,7 +219,7 @@ export const Testimonials = ({ onReserveClick }) => {
                 </div>
 
                 <p className="text-body" style={{ lineHeight: '1.7', color: '#1E293B', marginBottom: '22px', flex: 1, fontSize: '0.94rem' }}>
-                  "{item.review}"
+                  "{item.review || item.quote || item.comment || item.text}"
                 </p>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '16px', borderTop: '1px solid rgba(226, 232, 240, 0.8)' }}>
@@ -227,15 +237,15 @@ export const Testimonials = ({ onReserveClick }) => {
                       justifyContent: 'center',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.12)'
                     }}>
-                      {item.name.charAt(0)}
+                      {(item.name || 'U').charAt(0)}
                     </div>
                     <div>
                       <div style={{ fontWeight: '700', color: 'var(--color-charcoal-900)', fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                        <span>{item.name}</span>
+                        <span>{item.name || 'Verified Client'}</span>
                         <CheckCircle size={14} color="#1A73E8" />
                       </div>
                       <div style={{ fontSize: '0.74rem', color: 'var(--color-charcoal-500)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                        <span>{item.title}{item.company ? ` • ${item.company}` : ''}</span>
+                        <span>{item.title || item.role || 'Verified Client'}{item.company ? ` • ${item.company}` : ''}</span>
                         {item.isLocalGuide && (
                           <span style={{ background: '#FEF3C7', color: '#92400E', fontSize: '0.65rem', fontWeight: '800', padding: '1px 6px', borderRadius: '4px' }}>
                             Local Guide
